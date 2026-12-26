@@ -142,6 +142,12 @@ class SignLanguageTrainer:
             model: 학습된 모델
             history: 학습 히스토리
         """
+        gpus = tf.config.list_physical_devices('GPU')
+        if gpus:
+            print(f"\n학습 장치: GPU {len(gpus)}개")
+        else:
+            print("\n학습 장치: CPU (GPU를 찾지 못했습니다)")
+        
         print("\n모델 생성 중...")
         
         # 모델 설정 업데이트
@@ -149,11 +155,9 @@ class SignLanguageTrainer:
         model_config['num_classes'] = y_train.shape[1]
         
         # 모델 생성 및 컴파일
-        model = create_model(model_config)
+        model = create_model(model_config, input_shape=X_train.shape[1:])
         model = compile_model(model, self.config['training'])
         
-        # 모델 빌드
-        model.build(input_shape=(None, X_train.shape[1], X_train.shape[2]))
         model.summary()
         
         # 콜백 설정

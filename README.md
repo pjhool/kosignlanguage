@@ -32,6 +32,29 @@ MediaPipe/
 
 ## 설치 방법
 
+### Windows 로컬 GPU 학습 (NVIDIA)
+
+[uv](https://docs.astral.sh/uv/getting-started/installation/)와 NVIDIA 드라이버가 필요합니다. CUDA나 WSL2는 따로 설치하지 않아도 됩니다.
+
+```bat
+setup_gpu.bat
+```
+
+프로젝트 폴더 안에 두 환경이 만들어집니다. TensorFlow 2.10(Windows에서 GPU를 직접 지원하는 마지막 버전)과 MediaPipe가 요구하는 protobuf 버전이 달라 하나로 합칠 수 없습니다.
+
+| 환경 | 용도 | 실행 |
+|---|---|---|
+| `.venv-gpu` | 학습 (TensorFlow 2.10 GPU) | `train_model.bat` |
+| `.venv` | 데이터 수집, 추론 (TensorFlow 2.15 CPU) | `collect_data.bat`, `run_inference.bat` |
+
+GPU 인식 확인: `.venv-gpu\Scripts\python.exe tools\check_gpu.py`
+
+`config.yaml`의 `recurrent_dropout`은 0으로 두세요. 0보다 크면 LSTM/GRU가 cuDNN을 쓰지 못해 GPU 학습이 CPU보다 느려집니다.
+
+### 그 외 환경
+
+Python 3.9~3.11이 필요합니다.
+
 ```bash
 pip install -r requirements.txt
 ```

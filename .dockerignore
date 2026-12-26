@@ -7,6 +7,10 @@ __pycache__/
 venv/
 env/
 ENV/
+.venv/
+.venv-gpu/
+.uv-python/
+.uv-cache/
 
 # 데이터 (볼륨으로 마운트됨)
 data/raw/*

@@ -9,165 +9,58 @@ from tensorflow.keras import layers, Model
 import numpy as np
 
 
-class LSTMSignLanguageModel(Model):
-    """LSTM 기반 수화 인식 모델"""
-    
-    def __init__(self, config):
-        super(LSTMSignLanguageModel, self).__init__()
-        
-        self.config = config
-        input_dim = config['input_dim']
-        hidden_dim = config['hidden_dim']
-        num_layers = config['num_layers']
-        dropout = config['dropout']
-        num_classes = config['num_classes']
-        
-        # LSTM 레이어
-        self.lstm_layers = []
-        for i in range(num_layers):
-            return_sequences = (i < num_layers - 1)  # 마지막 레이어만 False
-            self.lstm_layers.append(
-                layers.LSTM(hidden_dim, 
-                          return_sequences=return_sequences,
-                          dropout=dropout,
-                          recurrent_dropout=dropout)
-            )
-        
-        # Fully Connected 레이어
-        self.dense1 = layers.Dense(hidden_dim, activation='relu')
-        self.dropout = layers.Dropout(dropout)
-        self.output_layer = layers.Dense(num_classes, activation='softmax')
-    
-    def call(self, inputs, training=False):
-        """
-        순전파
-        
-        Args:
-            inputs: (batch_size, sequence_length, input_dim)
-            training: 학습 모드 여부
-        
-        Returns:
-            outputs: (batch_size, num_classes)
-        """
-        x = inputs
-        
-        # LSTM 레이어 통과
-        for lstm_layer in self.lstm_layers:
-            x = lstm_layer(x, training=training)
-        
-        # FC 레이어
-        x = self.dense1(x)
-        x = self.dropout(x, training=training)
-        outputs = self.output_layer(x)
-        
-        return outputs
+# 모델은 Functional API로 만든다. subclassed Model은 .h5로 저장할 수 없고,
+# .h5는 학습 환경(TensorFlow 2.10)과 추론 환경(2.15)이 모두 읽을 수 있는 형식이다.
 
 
-class GRUSignLanguageModel(Model):
-    """GRU 기반 수화 인식 모델"""
-    
-    def __init__(self, config):
-        super(GRUSignLanguageModel, self).__init__()
-        
-        self.config = config
-        input_dim = config['input_dim']
-        hidden_dim = config['hidden_dim']
-        num_layers = config['num_layers']
-        dropout = config['dropout']
-        num_classes = config['num_classes']
-        
-        # GRU 레이어
-        self.gru_layers = []
-        for i in range(num_layers):
-            return_sequences = (i < num_layers - 1)
-            self.gru_layers.append(
-                layers.GRU(hidden_dim,
-                         return_sequences=return_sequences,
-                         dropout=dropout,
-                         recurrent_dropout=dropout)
-            )
-        
-        # FC 레이어
-        self.dense1 = layers.Dense(hidden_dim, activation='relu')
-        self.dropout = layers.Dropout(dropout)
-        self.output_layer = layers.Dense(num_classes, activation='softmax')
-    
-    def call(self, inputs, training=False):
-        x = inputs
-        
-        for gru_layer in self.gru_layers:
-            x = gru_layer(x, training=training)
-        
-        x = self.dense1(x)
-        x = self.dropout(x, training=training)
-        outputs = self.output_layer(x)
-        
-        return outputs
+def _classifier_head(x, config):
+    """공통 분류 레이어"""
+    x = layers.Dense(config['hidden_dim'], activation='relu')(x)
+    x = layers.Dropout(config['dropout'])(x)
+    return layers.Dense(config['num_classes'], activation='softmax')(x)
 
 
-class TransformerSignLanguageModel(Model):
+def _build_rnn_model(rnn_layer, config, input_shape):
+    """LSTM/GRU 기반 수화 인식 모델"""
+    num_layers = config['num_layers']
+    
+    inputs = keras.Input(shape=input_shape)
+    x = inputs
+    for i in range(num_layers):
+        x = rnn_layer(
+            config['hidden_dim'],
+            return_sequences=(i < num_layers - 1),  # 마지막 레이어만 False
+            dropout=config['dropout'],
+            recurrent_dropout=config.get('recurrent_dropout', 0.0)  # 0이어야 cuDNN 사용
+        )(x)
+    
+    return Model(inputs, _classifier_head(x, config))
+
+
+def _build_transformer_model(config, input_shape):
     """Transformer 기반 수화 인식 모델"""
+    hidden_dim = config['hidden_dim']
     
-    def __init__(self, config):
-        super(TransformerSignLanguageModel, self).__init__()
-        
-        self.config = config
-        input_dim = config['input_dim']
-        hidden_dim = config['hidden_dim']
-        num_heads = config.get('num_heads', 4)
-        num_layers = config['num_layers']
-        dropout = config['dropout']
-        num_classes = config['num_classes']
-        
-        # Input projection
-        self.input_projection = layers.Dense(hidden_dim)
-        
-        # Positional encoding
-        self.pos_encoding = PositionalEncoding(hidden_dim)
-        
-        # Transformer encoder layers
-        self.encoder_layers = []
-        for _ in range(num_layers):
-            self.encoder_layers.append(
-                TransformerEncoderLayer(hidden_dim, num_heads, dropout)
-            )
-        
-        # Global average pooling
-        self.global_pool = layers.GlobalAveragePooling1D()
-        
-        # FC layers
-        self.dense1 = layers.Dense(hidden_dim, activation='relu')
-        self.dropout = layers.Dropout(dropout)
-        self.output_layer = layers.Dense(num_classes, activation='softmax')
+    inputs = keras.Input(shape=input_shape)
+    x = layers.Dense(hidden_dim)(inputs)
+    x = PositionalEncoding(hidden_dim)(x)
+    for _ in range(config['num_layers']):
+        x = TransformerEncoderLayer(
+            hidden_dim, config.get('num_heads', 4), config['dropout']
+        )(x)
+    x = layers.GlobalAveragePooling1D()(x)
     
-    def call(self, inputs, training=False):
-        # Input projection
-        x = self.input_projection(inputs)
-        
-        # Add positional encoding
-        x = self.pos_encoding(x)
-        
-        # Transformer encoder
-        for encoder_layer in self.encoder_layers:
-            x = encoder_layer(x, training=training)
-        
-        # Pooling
-        x = self.global_pool(x)
-        
-        # FC layers
-        x = self.dense1(x)
-        x = self.dropout(x, training=training)
-        outputs = self.output_layer(x)
-        
-        return outputs
+    return Model(inputs, _classifier_head(x, config))
 
 
+@keras.utils.register_keras_serializable(package='kosign')
 class PositionalEncoding(layers.Layer):
     """Positional Encoding for Transformer"""
     
-    def __init__(self, d_model, max_len=5000):
-        super(PositionalEncoding, self).__init__()
+    def __init__(self, d_model, max_len=5000, **kwargs):
+        super(PositionalEncoding, self).__init__(**kwargs)
         self.d_model = d_model
+        self.max_len = max_len
         
         # Positional encoding 생성
         position = np.arange(max_len)[:, np.newaxis]
@@ -182,13 +75,22 @@ class PositionalEncoding(layers.Layer):
     def call(self, x):
         seq_len = tf.shape(x)[1]
         return x + self.pe[:seq_len, :]
+    
+    def get_config(self):
+        config = super().get_config()
+        config.update({'d_model': self.d_model, 'max_len': self.max_len})
+        return config
 
 
+@keras.utils.register_keras_serializable(package='kosign')
 class TransformerEncoderLayer(layers.Layer):
     """Transformer Encoder Layer"""
     
-    def __init__(self, d_model, num_heads, dropout):
-        super(TransformerEncoderLayer, self).__init__()
+    def __init__(self, d_model, num_heads, dropout, **kwargs):
+        super(TransformerEncoderLayer, self).__init__(**kwargs)
+        self.d_model = d_model
+        self.num_heads = num_heads
+        self.dropout_rate = dropout
         
         self.attention = layers.MultiHeadAttention(num_heads=num_heads, 
                                                    key_dim=d_model)
@@ -215,14 +117,24 @@ class TransformerEncoderLayer(layers.Layer):
         out2 = self.layernorm2(out1 + ffn_output)
         
         return out2
+    
+    def get_config(self):
+        config = super().get_config()
+        config.update({
+            'd_model': self.d_model,
+            'num_heads': self.num_heads,
+            'dropout': self.dropout_rate
+        })
+        return config
 
 
-def create_model(config):
+def create_model(config, input_shape):
     """
     설정에 따라 모델 생성
     
     Args:
         config: 모델 설정 딕셔너리
+        input_shape: (sequence_length, 특징 차원)
     
     Returns:
         model: Keras 모델
@@ -230,11 +142,11 @@ def create_model(config):
     model_type = config['type'].lower()
     
     if model_type == 'lstm':
-        model = LSTMSignLanguageModel(config)
+        model = _build_rnn_model(layers.LSTM, config, input_shape)
     elif model_type == 'gru':
-        model = GRUSignLanguageModel(config)
+        model = _build_rnn_model(layers.GRU, config, input_shape)
     elif model_type == 'transformer':
-        model = TransformerSignLanguageModel(config)
+        model = _build_transformer_model(config, input_shape)
     else:
         raise ValueError(f"지원하지 않는 모델 타입: {model_type}")
     
@@ -291,7 +203,7 @@ if __name__ == "__main__":
     }
     
     # 모델 생성 및 컴파일
-    model = create_model(config)
+    model = create_model(config, input_shape=(30, 63))
     model = compile_model(model, training_config)
     
     # 샘플 데이터로 테스트
@@ -300,5 +212,4 @@ if __name__ == "__main__":
     
     print("모델 출력 shape:", output.shape)
     print("모델 요약:")
-    model.build(input_shape=(None, 30, 63))
     model.summary()

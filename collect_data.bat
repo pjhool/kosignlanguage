@@ -14,6 +14,11 @@ echo 라벨: %label%
 echo 샘플 수: %samples%
 echo.
 
-python main.py collect --label "%label%" --samples %samples% --frames 30
+cd /d "%~dp0"
+set PYTHONUTF8=1
+set "PY=python"
+if exist ".venv\Scripts\python.exe" set "PY=.venv\Scripts\python.exe"
+
+"%PY%" main.py collect --label "%label%" --samples %samples% --frames 30
 
 pause

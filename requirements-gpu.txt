@@ -1,0 +1,15 @@
+# Windows 로컬 GPU 학습 전용 의존성 (Python 3.10)
+# setup_gpu.bat이 .venv-gpu에 설치한다. 데이터 수집과 추론은 requirements.txt 환경을 쓴다.
+#
+# TensorFlow 2.10은 Windows에서 GPU를 직접 지원하는 마지막 버전이다.
+# mediapipe는 protobuf 4 이상을 요구해 TensorFlow 2.10(protobuf 3.20 미만)과 함께 설치할 수 없다.
+
+tensorflow==2.10.1
+numpy==1.23.5
+
+# label_encoder.pkl을 두 환경에서 함께 쓰므로 requirements.txt와 같은 버전을 유지한다
+scikit-learn==1.3.2
+
+opencv-python==4.8.1.78
+matplotlib==3.8.2
+pyyaml==6.0.1

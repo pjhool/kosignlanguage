@@ -20,6 +20,7 @@ from utils.mediapipe_utils import MediaPipeHandler
 from utils.visualization import draw_info_panel
 from utils.tts_utils import TTSHandler
 from src.preprocessing import LandmarkPreprocessor
+import src.model  # noqa: F401  Transformer의 사용자 정의 레이어 등록 (load_model에 필요)
 
 
 class SignLanguageInference:
