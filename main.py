@@ -10,9 +10,7 @@ import yaml
 # 프로젝트 루트를 path에 추가
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-from src.data_collection import DataCollector
-from src.train import SignLanguageTrainer
-from src.inference import SignLanguageInference
+# 모드별 모듈은 각 함수에서 import한다. 학습 환경(.venv-gpu)에는 MediaPipe와 TTS가 없다.
 
 
 def print_banner():
@@ -34,6 +32,7 @@ def collect_data_mode(config, args):
         print("오류: 라벨을 지정해주세요. (--label)")
         return
     
+    from src.data_collection import DataCollector
     collector = DataCollector(config, args.label, args.output_dir)
     collector.collect(args.num_samples, args.frames_per_sample)
 
@@ -42,6 +41,7 @@ def train_mode(config, args):
     """학습 모드"""
     print("\n[모드] 모델 학습")
     
+    from src.train import SignLanguageTrainer
     trainer = SignLanguageTrainer(config)
     
     # 데이터 로드
@@ -49,7 +49,7 @@ def train_mode(config, args):
     
     if len(X_data) == 0:
         print("오류: 데이터가 없습니다. 먼저 데이터를 수집해주세요.")
-        return
+        sys.exit(1)
     
     # 전처리
     X_train, X_val, y_train, y_val = trainer.preprocess_data(X_data, y_labels)
@@ -85,6 +85,7 @@ def inference_mode(config, args):
         print("먼저 모델을 학습시켜주세요.")
         return
     
+    from src.inference import SignLanguageInference
     inference = SignLanguageInference(config, model_path)
     inference.run()
 
