@@ -25,6 +25,9 @@ venv/
 ENV/
 env/
 .venv
+.venv-gpu/
+.uv-python/
+.uv-cache/
 
 # IDE
 .vscode/
@@ -41,8 +44,7 @@ data/processed/*
 
 # 모델
 models/checkpoints/*
-models/saved_models/*.h5
-models/saved_models/*.pkl
+models/saved_models/*
 !models/checkpoints/.gitkeep
 !models/saved_models/.gitkeep
 
@@ -68,3 +70,14 @@ saved_model/
 *.tar.gz
 *.tmp
 temp/
+
+# 로컬 참고 문서 (커밋 금지)
+/ref_specs/
+
+# 재배포 허용이 확인되지 않은 외부 문서와 변환본
+/pdf/
+
+# AI Hub 샘플과 가이드 (재배포 금지, 로컬 전용)
+/dataset_sample/
+/dataset_guide/
+/dataset_aihub/
