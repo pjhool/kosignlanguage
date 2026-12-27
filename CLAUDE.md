@@ -22,8 +22,9 @@ python main.py train --data data/raw                                   # 웹캠 
 .venv\Scripts\python tools/check_dataset.py                             # 불량 샘플 점검 (읽기만 함)
 .venv\Scripts\python tools/make_sample_manifest.py                      # 샘플 목록 파일
 .venv-gpu\Scripts\python main.py train --manifest data/processed/sample_check.csv --batch-size 8   # AI Hub 샘플 학습. --no-augment로 증강 끄기
+.venv\Scripts\python tools/check_segments.py                            # 실시간 구간 찾기를 형태소 구간과 비교
 .venv\Scripts\python tools/check_model.py                               # 추론 환경에서 같은 예측이 나오는지 확인
-python main.py inference   # 가장 최근의 웹캠용 모델. --model로 지정 가능. Q 종료, S TTS 토글, R 버퍼 리셋
+python main.py inference   # 가장 최근 모델. --model로 지정 가능. Q 종료, S TTS 토글, R 버퍼 리셋
 python main.py --config other.yaml train   # --config는 서브커맨드 앞에 둔다
 ```
 
@@ -63,7 +64,7 @@ python -m src.preprocessing    # 하드웨어 없이 정규화 확인
   └ inference: normalize_landmarks → deque(sequence_length) → 매 프레임 predict → TTS
 ```
 
-- **AI Hub 데이터는 경로가 다르다.** `tools/extract_aihub.py`가 전체 길이 좌표와 `.json`(구간, 검출 여부, 화면 크기)을 저장하고, 학습은 `--manifest` 목록 파일과 `src/sequence.py`의 전처리를 쓴다. 이 전처리는 아직 실시간 추론에 연결되지 않아 추론이 이 모델을 거부한다.
+- **AI Hub 데이터는 경로가 다르다.** `tools/extract_aihub.py`가 전체 길이 좌표와 `.json`(구간, 검출 여부, 화면 크기)을 저장하고, 학습은 `--manifest` 목록 파일과 `src/sequence.py`의 전처리를 쓴다. 추론은 모델의 `metadata.json`에 적힌 전처리 버전을 보고 이 모델이면 `src/segmenter.py`로 동작 구간을 찾아 동작이 끝날 때 한 번만 예측하고(`SignRecognizer`), 웹캠 녹화 모델이면 아래의 예전 방식으로 매 프레임 예측한다.
 - **폴더 이름이 곧 라벨이다** (웹캠 녹화). AI Hub 학습의 라벨은 목록 파일에 있다. `data/processed`에는 목록 파일과 추출 실패 목록을 두고, `data/labels`는 쓰지 않는다.
 - **`.npy`에는 정규화 전 좌표가 저장된다.** 정규화는 학습(`SignLanguageTrainer.preprocess_data`)과 추론(`SignLanguageInference.run`)에서 각각 수행하므로, 전처리를 바꿀 때는 **두 곳을 함께** 고치고 재학습해야 한다. 정규화만 바꾸면 데이터를 다시 수집할 필요는 없다.
 - **특징 차원은 `mediapipe` 설정이 결정한다.** Holistic 모드(기본)는 225(포즈 99 + 왼손 63 + 오른손 63, 얼굴 제외), Hands 모드는 `63 × max_num_hands`다. `use_holistic`이나 `max_num_hands`를 바꾸면 기존 데이터와 모델을 쓸 수 없다.

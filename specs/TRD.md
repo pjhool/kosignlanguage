@@ -28,7 +28,8 @@ flowchart LR
 | 전처리 | `src/preprocessing.py` | 정규화 |
 | 모델 | `src/model.py` | LSTM, GRU, Transformer 정의 |
 | 학습 | `src/train.py` | 불러오기, 분할, 학습, 평가, 저장 |
-| 추론 | `src/inference.py` | 버퍼, 예측, 출력 |
+| 구간 찾기 | `src/segmenter.py` | 실시간 좌표에서 동작의 시작과 끝 판정 |
+| 추론 | `src/inference.py` | 버퍼, 예측, 확정, 출력 |
 | 공용 | `utils/` | MediaPipe, 화면, 음성 |
 
 ## 2. 실행 환경
@@ -58,7 +59,7 @@ flowchart LR
 
 ## 3. 처리 흐름
 
-### 3.1 추론 [현재]
+### 3.1 추론: 웹캠 녹화로 학습한 모델 [현재]
 
 ```mermaid
 sequenceDiagram
@@ -84,24 +85,39 @@ sequenceDiagram
     end
 ```
 
-### 3.2 추론 [목표]
+### 3.2 추론: AI Hub로 학습한 모델 [현재]
 
 ```mermaid
 stateDiagram-v2
     state "대기" as Idle
     state "동작 중" as Moving
     state "확정" as Confirmed
+    state "너무 긴 동작" as Blocked
+    state "예측" as Predict
     [*] --> Idle
-    Idle --> Moving: 손 검출
-    Moving --> Confirmed: 같은 단어 연속 N회, 신뢰도 기준 이상
-    Moving --> Idle: 손 미검출 지속 (버퍼 초기화)
-    Confirmed --> Idle: 손 미검출 지속
-    Confirmed --> Moving: 다른 단어 예측
+    Idle --> Moving: 손목이 start_height보다 높음
+    Moving --> Predict: 손을 내리거나 손이 사라진 채 end_ms 경과
+    Moving --> Idle: 구간이 min_ms보다 짧음
+    Moving --> Blocked: max_ms 초과
+    Blocked --> Idle: 손을 내리거나 손이 사라진 채 end_ms 경과
+    Predict --> Confirmed: 등록된 단어이고 신뢰도 기준 이상
+    Predict --> Idle: "동작 없음"이거나 신뢰도 부족
+    Confirmed --> Idle: 한 번 출력
 ```
 
+- 동작이 끝난 뒤 구간 전체를 학습과 같은 함수(`prepare_sequence`)로 처리해 **한 번만 예측**한다. 처음 제안한 "같은 단어 연속 N회"는 쓰지 않는다. 모델이 동작 전체를 학습했으므로 동작 도중의 예측은 믿을 수 없다.
 - 단어는 `확정` 상태에 들어갈 때 한 번만 출력한다. "동작 없음" 클래스는 확정하지 않는다.
-- 음성은 별도 작업 스레드와 큐로 처리한다. pyttsx3 엔진은 그 스레드 안에서 만들고 사용한다. 재생이 밀리면 오래된 단어를 버린다.
-- 이 상태 전이는 카메라와 모델 없이 테스트할 수 있도록 별도 클래스로 만든다.
+- 높이는 어깨 가운데에서 더 높이 든 손목까지의 세로 거리를 어깨너비로 나눈 값이다. 팔을 내리면 약 1.4다. 기준은 `config.yaml`의 `inference.segmentation`에 있다.
+- 단어 사이에 손을 내리지 않으면 한 구간이 된다. 앉아서 손을 책상에 올려 두는 자세 등은 웹캠으로 확인해야 한다.
+- **[목표]** 음성은 별도 작업 스레드와 큐로 처리한다. pyttsx3 엔진은 그 스레드 안에서 만들고 사용한다. 재생이 밀리면 오래된 단어를 버린다.
+- 이 상태 전이는 카메라와 모델 없이 테스트할 수 있도록 별도 클래스(`SignSegmenter`, `SignRecognizer`)로 만들었다.
+
+찾은 구간과 형태소 구간의 차이 (2026-12-27, 샘플 100개, 수어자 1명, `tools/check_segments.py`). 음수는 형태소 구간보다 이르다는 뜻이다. 기준값도 같은 샘플로 골랐으므로 다른 수어자의 영상으로 다시 확인해야 한다.
+
+| 입력 | 구간을 하나만 찾은 샘플 | 시작 차이 중앙값 (5~95%) | 끝 차이 중앙값 (5~95%) |
+|---|---|---|---|
+| 30 FPS | 100/100 | -171ms (-414 ~ 80) | -25ms (-275 ~ 184) |
+| 15 FPS (한 프레임씩 건너뜀) | 100/100 | -155ms (-409 ~ 80) | -43ms (-275 ~ 169) |
 
 ### 3.3 수집과 추론의 속도 차이
 
