@@ -84,10 +84,10 @@ def main():
     (예상: 수백 개 샘플 기준 5-20분)
     
     학습이 완료되면:
-    - models/saved_models/sign_language_model.h5 (모델 파일)
-    - models/saved_models/label_encoder.pkl (라벨 인코더)
-    - models/saved_models/classes.txt (클래스 정보)
-    - models/saved_models/training_history.png (학습 그래프)
+    - models/saved_models/<학습 시각>/sign_language_model.h5 (모델 파일)
+    - models/saved_models/<학습 시각>/label_encoder.pkl (라벨 인코더)
+    - models/saved_models/<학습 시각>/classes.txt (클래스 정보)
+    - models/saved_models/<학습 시각>/training_history.png (학습 그래프)
     
     학습 완료 후 Enter를 눌러 계속하세요...
     """)
@@ -99,7 +99,7 @@ def main():
     학습된 모델로 실시간 수화를 인식합니다.
     
     명령어:
-    python main.py inference --model models/saved_models/sign_language_model.h5
+    python main.py inference
     
     조작법:
     - Q: 종료

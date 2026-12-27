@@ -48,35 +48,9 @@ def train_mode(config, args):
         for name in ('epochs', 'batch_size'):
             if getattr(args, name):
                 config['training'][name] = getattr(args, name)
-        trainer.train_from_manifest(args.manifest, args.output_dir, args.normalization)
-        return
-    
-    # 데이터 로드
-    X_data, y_labels = trainer.load_data(args.data_dir)
-    
-    if len(X_data) == 0:
-        print("오류: 데이터가 없습니다. 먼저 데이터를 수집해주세요.")
-        sys.exit(1)
-    
-    # 전처리
-    X_train, X_val, y_train, y_val = trainer.preprocess_data(X_data, y_labels)
-    
-    # 학습
-    model, history = trainer.train(X_train, X_val, y_train, y_val)
-    
-    # 평가
-    trainer.evaluate(model, X_val, y_val)
-    
-    # 저장
-    trainer.save_model(model)
-    
-    # 학습 히스토리 시각화
-    from utils.visualization import visualize_training_history
-    history_plot_path = os.path.join(
-        config['training']['model_save_path'],
-        'training_history.png'
-    )
-    visualize_training_history(history, save_path=history_plot_path)
+        trainer.run_manifest(args.manifest, args.normalization, args.augment)
+    else:
+        trainer.run_folder(args.data_dir)
     
     print("\n학습 완료!")
 
@@ -85,12 +59,15 @@ def inference_mode(config, args):
     """추론 모드"""
     print("\n[모드] 실시간 추론")
     
-    model_path = args.model_path
+    from src.artifacts import WEBCAM_PREPROCESSING, latest_model
+    root = config['training']['model_save_path']
+    model_path = args.model_path or latest_model(root, {WEBCAM_PREPROCESSING})
     
-    if not os.path.exists(model_path):
-        print(f"오류: 모델 파일을 찾을 수 없습니다: {model_path}")
-        print("먼저 모델을 학습시켜주세요.")
+    if not model_path or not os.path.exists(model_path):
+        print(f"오류: 모델 파일을 찾을 수 없습니다: {model_path or root}")
+        print("먼저 웹캠 데이터로 모델을 학습시켜주세요. AI Hub로 학습한 모델은 아직 실시간 추론에 쓸 수 없습니다.")
         return
+    print(f"모델: {model_path}")
     
     from src.inference import SignLanguageInference
     inference = SignLanguageInference(config, model_path)
@@ -112,7 +89,7 @@ def main():
     python main.py train --data data/raw
   
   실시간 추론:
-    python main.py inference --model models/saved_models/sign_language_model.h5
+    python main.py inference
         """
     )
     
@@ -144,9 +121,8 @@ def main():
                              help='웹캠으로 녹화한 데이터 디렉토리 경로')
     train_parser.add_argument('--manifest', type=str,
                              help='AI Hub 샘플 목록 파일(.csv). 지정하면 --data 대신 사용')
-    train_parser.add_argument('--output', type=str, dest='output_dir',
-                             default='models/saved_models/sample_check',
-                             help='--manifest 학습 결과를 저장할 폴더')
+    train_parser.add_argument('--augment', action=argparse.BooleanOptionalAction, default=None,
+                             help='--manifest 학습의 증강. 지정하지 않으면 설정 파일을 따름')
     train_parser.add_argument('--normalization', choices=('sequence', 'frame'), default='sequence',
                              help='--manifest 학습의 정규화 방식. frame은 비교용')
     train_parser.add_argument('--epochs', type=int, help='--manifest 학습의 최대 에폭')
@@ -155,9 +131,8 @@ def main():
     # 추론 모드
     inference_parser = subparsers.add_parser('inference', help='실시간 추론')
     inference_parser.add_argument('--model', type=str,
-                                 default='models/saved_models/sign_language_model.h5',
                                  dest='model_path',
-                                 help='모델 파일 경로')
+                                 help='모델 파일 경로. 지정하지 않으면 가장 최근 모델')
     
     args = parser.parse_args()
     

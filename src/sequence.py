@@ -97,9 +97,9 @@ def prepare_sequence(landmarks, timestamps_ms, left_detected, right_detected,
     return np.concatenate([out, flags], axis=1).astype(np.float32)
 
 
-def load_sample(npy_path, segment='sign', length=30, normalization='sequence'):
+def load_raw(npy_path, segment='sign'):
     """
-    저장된 좌표와 메타데이터(.json)를 읽어 모델 입력으로 만든다.
+    저장된 좌표와 메타데이터(.json)를 prepare_sequence의 인자로 읽는다.
     
     Args:
         segment: 'sign'은 동작 구간, 'before'는 동작이 시작되기 전의 준비 장면
@@ -112,7 +112,11 @@ def load_sample(npy_path, segment='sign', length=30, normalization='sequence'):
         start, end = 0, meta['sign_start_ms']
     else:
         raise ValueError(f"지원하지 않는 구간: {segment}")
-    return prepare_sequence(
-        np.load(npy_path), meta['timestamps_ms'],
-        meta['left_detected'], meta['right_detected'],
-        start, end, meta['width'], meta['height'], length, normalization)
+    return {'landmarks': np.load(npy_path), 'start_ms': start, 'end_ms': end,
+            **{key: meta[key] for key in ('timestamps_ms', 'left_detected', 'right_detected',
+                                          'width', 'height')}}
+
+
+def load_sample(npy_path, segment='sign', length=30, normalization='sequence'):
+    """저장된 샘플 하나를 모델 입력으로 만든다. segment는 load_raw와 같다."""
+    return prepare_sequence(**load_raw(npy_path, segment), length=length, normalization=normalization)

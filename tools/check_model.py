@@ -1,11 +1,10 @@
 """학습 환경에서 저장한 모델이 이 환경에서도 같은 예측을 내는지 확인한다. 추론 환경(.venv)에서 실행한다.
 
-    python tools/check_model.py --model-dir models/saved_models/sample_check
+    python tools/check_model.py                                        # 목록 파일로 학습한 가장 최근 모델
+    python tools/check_model.py --model-dir models/saved_models/<학습 시각>
 """
 
 import argparse
-import csv
-import json
 import pickle
 import sys
 from pathlib import Path
@@ -16,22 +15,29 @@ import numpy as np
 import tensorflow as tf
 
 import src.model  # noqa: F401  사용자 정의 레이어 등록
-from src.sequence import load_sample
+from src.artifacts import MODEL_FILE, SEGMENT_PREPROCESSING, latest_model, read_metadata
+from src.dataset import dataset_version, load_features, read_manifest
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--model-dir", default="models/saved_models/sample_check")
+    parser.add_argument("--model-dir")
     parser.add_argument("--tolerance", type=float, default=1e-4)
     args = parser.parse_args()
 
-    folder = Path(args.model_dir)
-    meta = json.loads((folder / "metadata.json").read_text(encoding="utf-8"))
-    with open(meta["manifest"], encoding="utf-8-sig", newline="") as f:
-        rows = list(csv.DictReader(f))
-    X = np.stack([load_sample(r["path"], r["segment"], meta["sequence_length"], meta["normalization"])
-                  for r in rows])
-    model = tf.keras.models.load_model(folder / "sign_language_model.h5")
+    latest = args.model_dir or latest_model("models/saved_models", set(SEGMENT_PREPROCESSING.values()))
+    if not latest:
+        sys.exit("목록 파일로 학습한 모델이 없습니다")
+    folder = Path(latest) if args.model_dir else Path(latest).parent
+    print(f"모델: {folder}")
+    meta = read_metadata(folder)
+    if not meta or meta.get("preprocessing") not in SEGMENT_PREPROCESSING.values():
+        sys.exit("실패: 목록 파일로 학습한 모델이 아니거나 전처리 버전이 다릅니다")
+    rows = read_manifest(meta["dataset"])
+    if dataset_version(rows) != meta["dataset_version"]:
+        sys.exit("실패: 학습한 뒤에 데이터가 바뀌어 비교할 수 없습니다")
+    X = load_features(rows, meta["sequence_length"], meta["normalization"])
+    model = tf.keras.models.load_model(folder / MODEL_FILE)
     with open(folder / "label_encoder.pkl", "rb") as f:
         classes = list(pickle.load(f).classes_)
     if classes != meta["classes"]:

@@ -2,8 +2,7 @@
 모델 학습 스크립트
 """
 
-import csv
-import json
+import hashlib
 import os
 import sys
 import argparse
@@ -20,8 +19,13 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.model import create_model, compile_model
 from src.preprocessing import LandmarkPreprocessor, create_sequences
-from src.sequence import load_sample
+from src.artifacts import (MODEL_FILE, SEGMENT_PREPROCESSING, WEBCAM_PREPROCESSING,
+                           create_run_dir, runtime_settings, write_metadata)
+from src.dataset import augmented_features, dataset_version, load_features, read_manifest
 from utils.visualization import visualize_training_history
+
+
+SEED = 42
 
 
 class SignLanguageTrainer:
@@ -60,6 +64,7 @@ class SignLanguageTrainer:
         
         X_data = []
         y_labels = []
+        digest = hashlib.sha256()
         
         # 각 라벨 폴더에서 데이터 로드
         for label in os.listdir(data_path):
@@ -77,6 +82,7 @@ class SignLanguageTrainer:
                 filepath = os.path.join(label_path, filename)
                 data = np.load(filepath)
                 
+                digest.update(f'{label}/{filename}'.encode('utf-8') + data.tobytes())
                 X_data.append(data)
                 y_labels.append(label)
                 sample_count += 1
@@ -85,6 +91,7 @@ class SignLanguageTrainer:
         
         print(f"\n총 샘플 수: {len(X_data)}")
         print(f"총 클래스 수: {len(set(y_labels))}")
+        self.data_info = {'dataset': data_path, 'dataset_version': digest.hexdigest()[:12]}
         
         return X_data, y_labels
     
@@ -100,6 +107,13 @@ class SignLanguageTrainer:
             X_train, X_val, y_train, y_val: 전처리된 데이터
         """
         print("\n데이터 전처리 중...")
+        
+        # 설정과 다른 방식으로 모은 데이터로 학습하면 추론과 맞지 않는 모델이 된다
+        expected = runtime_settings(self.config, WEBCAM_PREPROCESSING)['raw_feature_dim']
+        wrong = {sample.shape[1] for sample in X_data} - {expected}
+        if wrong:
+            sys.exit(f"오류: 현재 설정의 좌표는 {expected}차원인데 {sorted(wrong)}차원 샘플이 있습니다. "
+                     "mediapipe 설정을 확인하세요.")
         
         # 시퀀스 길이 맞추기
         sequence_length = self.config['data']['sequence_length']
@@ -131,7 +145,7 @@ class SignLanguageTrainer:
         # Train/Validation 분할
         train_split = self.config['data']['train_split']
         X_train, X_val, y_train, y_val = train_test_split(
-            X, y, train_size=train_split, random_state=42, stratify=y_encoded
+            X, y, train_size=train_split, random_state=SEED, stratify=y_encoded
         )
         
         print(f"  학습 데이터: {X_train.shape}")
@@ -234,38 +248,48 @@ class SignLanguageTrainer:
         
         return callbacks
     
-    def save_model(self, model):
+    def save_model(self, model, preprocessing=WEBCAM_PREPROCESSING, **details):
         """
-        모델 및 관련 파일 저장
+        모델 및 관련 파일을 <model_save_path>/<학습 시각>/에 저장한다. 이전 모델은 그대로 남는다.
         
         Args:
             model: 학습된 모델
+            preprocessing: 전처리 버전. 추론할 때 비교한다
+            details: metadata.json에 함께 기록할 항목 (데이터 버전, 시드, 결과 등)
+        
+        Returns:
+            저장한 폴더
         """
-        save_path = self.config['training']['model_save_path']
+        save_path = create_run_dir(self.config['training']['model_save_path'])
         
-        # 모델 저장
-        model_path = os.path.join(save_path, 'sign_language_model.h5')
-        model.save(model_path)
-        print(f"\n모델 저장: {model_path}")
-        
-        # 라벨 인코더 저장
-        label_encoder_path = os.path.join(save_path, 'label_encoder.pkl')
-        with open(label_encoder_path, 'wb') as f:
+        model.save(os.path.join(save_path, MODEL_FILE))
+        with open(os.path.join(save_path, 'label_encoder.pkl'), 'wb') as f:
             pickle.dump(self.label_encoder, f)
-        print(f"라벨 인코더 저장: {label_encoder_path}")
-        
-        # 전처리기 저장
-        preprocessor_path = os.path.join(save_path, 'preprocessor.pkl')
-        self.preprocessor.save(preprocessor_path)
-        
-        # 클래스 정보 저장
-        class_info_path = os.path.join(save_path, 'classes.txt')
-        with open(class_info_path, 'w', encoding='utf-8') as f:
+        self.preprocessor.save(os.path.join(save_path, 'preprocessor.pkl'))
+        with open(os.path.join(save_path, 'classes.txt'), 'w', encoding='utf-8') as f:
             for i, label in enumerate(self.label_encoder.classes_):
                 f.write(f"{i}: {label}\n")
-        print(f"클래스 정보 저장: {class_info_path}")
+        write_metadata(save_path, self.config, preprocessing,
+                       input_dim=int(model.input_shape[-1]), seed=SEED,
+                       classes=self.label_encoder.classes_.tolist(), **details)
+        print(f"\n모델 저장: {save_path}")
+        return save_path
     
-    def train_from_manifest(self, manifest_path, output_dir, normalization='sequence', seed=42):
+    def run_folder(self, data_path):
+        """웹캠으로 녹화한 폴더로 학습, 평가, 저장까지 한다."""
+        X_data, y_labels = self.load_data(data_path)
+        if len(X_data) == 0:
+            sys.exit("오류: 데이터가 없습니다. 먼저 데이터를 수집해주세요.")
+        X_train, X_val, y_train, y_val = self.preprocess_data(X_data, y_labels)
+        keras.utils.set_random_seed(SEED)
+        model, history = self.train(X_train, X_val, y_train, y_val)
+        accuracy = self.evaluate(model, X_val, y_val)
+        folder = self.save_model(model, **self.data_info, results={
+            'random_split_val_accuracy': accuracy, 'epochs_run': len(history.history['loss'])})
+        visualize_training_history(history, save_path=os.path.join(folder, 'training_history.png'))
+        return folder
+    
+    def run_manifest(self, manifest_path, normalization='sequence', augment=None):
         """
         목록 파일의 'train' 샘플로 학습하고 'check' 샘플로 오류를 찾는다.
         
@@ -273,30 +297,45 @@ class SignLanguageTrainer:
         
         Args:
             manifest_path: tools/make_sample_manifest.py가 만든 .csv
-            output_dir: 모델과 결과를 저장할 폴더
+            augment: 증강 사용 여부. None이면 설정 파일을 따른다
+        
+        Returns:
+            (저장한 폴더, 결과)
         """
-        with open(manifest_path, encoding='utf-8-sig', newline='') as f:
-            rows = list(csv.DictReader(f))
+        augmentation = self.config['training']['augmentation']
+        if augment is not None:
+            augmentation['enabled'] = augment
+        if augmentation['enabled'] and normalization != 'sequence':
+            raise ValueError("증강은 sequence 정규화에서만 쓸 수 있습니다")
+        
+        rows = read_manifest(manifest_path)
         length = self.config['data']['sequence_length']
-        X = np.stack([load_sample(r['path'], r['segment'], length, normalization) for r in rows])
+        X = load_features(rows, length, normalization)
         labels = np.array([r['label'] for r in rows])
         is_train = np.array([r['use'] == 'train' for r in rows])
-        
         y = self.label_encoder.fit(labels[is_train]).transform(labels)
         classes = self.label_encoder.classes_
-        print(f"\n학습 {is_train.sum()}개, 확인 {(~is_train).sum()}개, 클래스 {len(classes)}개, 입력 {X.shape[1:]}")
+        
+        X_train, y_train = X[is_train], y[is_train]
+        if augmentation['enabled']:
+            train_rows = [r for r in rows if r['use'] == 'train']
+            extra, source = augmented_features(train_rows, augmentation, length, SEED)
+            X_train = np.concatenate([X_train, extra])
+            y_train = np.concatenate([y_train, y_train[source]])
+        print(f"\n학습 {is_train.sum()}개(증강 포함 {len(X_train)}개), 확인 {(~is_train).sum()}개, "
+              f"클래스 {len(classes)}개, 입력 {X.shape[1:]}")
         
         # "동작 없음"이 단어보다 많아 클래스마다 같은 비중을 준다
-        counts = np.bincount(y[is_train])
-        weights = {i: is_train.sum() / (len(classes) * n) for i, n in enumerate(counts)}
+        counts = np.bincount(y_train)
+        weights = {i: len(y_train) / (len(classes) * n) for i, n in enumerate(counts)}
         
-        keras.utils.set_random_seed(seed)
+        keras.utils.set_random_seed(SEED)
         model, history = self.train(
-            X[is_train], None, keras.utils.to_categorical(y[is_train], len(classes)), None, weights)
+            X_train, None, keras.utils.to_categorical(y_train, len(classes)), None, weights)
         
         probabilities = model.predict(X, verbose=0)
         predicted = probabilities.argmax(axis=1)
-        results = {}
+        results = {'epochs_run': len(history.history['loss'])}
         print("\n=== 샘플 검증 결과 (인식 정확도가 아님) ===")
         for name, mask in (('train', is_train), ('check', ~is_train)):
             results[name] = {'correct': int((predicted == y)[mask].sum()), 'total': int(mask.sum())}
@@ -305,20 +344,12 @@ class SignLanguageTrainer:
             print(f"  틀림 [{rows[i]['use']}] {os.path.basename(rows[i]['path'])} {rows[i]['segment']}: "
                   f"{labels[i]} → {classes[predicted[i]]} ({probabilities[i].max():.2f})")
         
-        os.makedirs(output_dir, exist_ok=True)
-        self.config['training']['model_save_path'] = output_dir
-        self.save_model(model)
-        np.savez_compressed(os.path.join(output_dir, 'predictions.npz'), probabilities=probabilities)
-        metadata = {
-            'purpose': '샘플 검증용. 수어자 1명의 샘플로 과정만 확인한 모델이며 인식 성능을 뜻하지 않는다',
-            'manifest': manifest_path, 'normalization': normalization, 'sequence_length': length,
-            'feature_dim': int(X.shape[2]), 'seed': seed, 'epochs_run': len(history.history['loss']),
-            'classes': list(classes), 'model': self.config['model'], 'training': self.config['training'],
-            'results': results,
-        }
-        with open(os.path.join(output_dir, 'metadata.json'), 'w', encoding='utf-8') as f:
-            json.dump(metadata, f, ensure_ascii=False, indent=2)
-        return model, history, results
+        folder = self.save_model(
+            model, SEGMENT_PREPROCESSING[normalization], normalization=normalization,
+            purpose='샘플 검증용. 과정만 확인한 모델이며 인식 성능을 뜻하지 않는다',
+            dataset=manifest_path, dataset_version=dataset_version(rows), results=results)
+        np.savez_compressed(os.path.join(folder, 'predictions.npz'), probabilities=probabilities)
+        return folder, results
     
     def evaluate(self, model, X_val, y_val):
         """
@@ -351,6 +382,7 @@ class SignLanguageTrainer:
         print("\n혼동 행렬:")
         cm = confusion_matrix(y_true_classes, y_pred_classes)
         print(cm)
+        return float(accuracy)
 
 
 def main():
@@ -366,31 +398,7 @@ def main():
     with open(args.config, 'r', encoding='utf-8') as f:
         config = yaml.safe_load(f)
     
-    # 학습 파이프라인
-    trainer = SignLanguageTrainer(config)
-    
-    # 1. 데이터 로드
-    X_data, y_labels = trainer.load_data(args.data)
-    
-    # 2. 전처리
-    X_train, X_val, y_train, y_val = trainer.preprocess_data(X_data, y_labels)
-    
-    # 3. 학습
-    model, history = trainer.train(X_train, X_val, y_train, y_val)
-    
-    # 4. 평가
-    trainer.evaluate(model, X_val, y_val)
-    
-    # 5. 저장
-    trainer.save_model(model)
-    
-    # 6. 학습 히스토리 시각화
-    history_plot_path = os.path.join(
-        config['training']['model_save_path'],
-        'training_history.png'
-    )
-    visualize_training_history(history, save_path=history_plot_path)
-    
+    SignLanguageTrainer(config).run_folder(args.data)
     print("\n학습 완료!")
 
 

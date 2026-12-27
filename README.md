@@ -66,12 +66,14 @@ SPACE로 녹화를 시작하고 정지하며, Q로 종료합니다. 좌표가 `d
 python main.py train --data data/raw
 ```
 
-`models/saved_models/`에 `sign_language_model.h5`, `label_encoder.pkl`, `preprocessor.pkl` 등이 저장됩니다. 추론할 때 함께 읽으므로 모델을 옮길 때는 폴더째 옮깁니다.
+`models/saved_models/<학습 시각>/`에 `sign_language_model.h5`, `label_encoder.pkl`, `metadata.json` 등이 저장되어 이전 모델이 남습니다. 추론할 때 함께 읽으므로 모델을 옮길 때는 폴더째 옮깁니다.
+
+AI Hub 영상으로 학습하는 명령은 [CLAUDE.md](CLAUDE.md)의 명령어 절에 있습니다. 이 모델은 아직 실시간 추론에 연결되지 않았습니다.
 
 ### 3. 실시간 추론
 
 ```bash
-python main.py inference --model models/saved_models/sign_language_model.h5
+python main.py inference
 ```
 
 | 키 | 동작 |
@@ -96,7 +98,7 @@ docker-compose --profile inference up inference
 ```
 카메라 → MediaPipe 랜드마크 추출 → 프레임당 1차원 벡터
   ├ 수집: 원본 좌표를 data/raw/<단어>/*.npy로 저장
-  ├ 학습: 길이 맞춤 → 정규화 → 모델 학습 → models/saved_models/
+  ├ 학습: 길이 맞춤 → 정규화 → 모델 학습 → models/saved_models/<학습 시각>/
   └ 추론: 정규화 → 최근 30프레임 → 단어 예측 → 텍스트, 음성
 ```
 
@@ -117,7 +119,7 @@ docker-compose --profile inference up inference
 ## 알려진 한계
 
 - 손이 보이지 않는 프레임도 녹화와 추론에 들어갑니다. 녹화할 때 손이 화면 안에 있는지 확인하세요.
-- 양손 좌표를 모두 첫 번째 손의 손목 기준으로 정규화하며, 기본 설정(Hands 모드)에서는 왼손과 오른손을 구분하지 않습니다.
+- 웹캠 경로는 프레임마다 첫 번째 점(Holistic은 코, Hands는 첫 손의 손목)을 기준으로 정규화해 손의 이동 경로가 일부 사라집니다. Hands 모드에서는 왼손과 오른손도 구분하지 않습니다.
 - 가만히 있거나 학습하지 않은 동작을 해도 학습한 단어 중 하나로 예측합니다.
 - 음성이 재생되는 동안 화면이 멈춥니다.
 
@@ -128,7 +130,8 @@ docker-compose --profile inference up inference
 ├── config.yaml              # 설정
 ├── src/                     # 수집, 전처리, 모델, 학습, 추론
 ├── utils/                   # MediaPipe, 시각화, TTS
-├── tools/                   # CUDA 설치, GPU 확인, 샘플 좌표 추출 시험
+├── tools/                   # CUDA 설치, GPU 확인, AI Hub 좌표 추출, 데이터 점검
+├── tests/                   # 자동 테스트 (python -m pytest)
 ├── data/raw/                # 수집한 좌표 (커밋 제외)
 ├── models/                  # 체크포인트와 학습된 모델 (커밋 제외)
 ├── specs/                   # 요구사항, 설계, 데이터와 모델 규격

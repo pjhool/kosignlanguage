@@ -19,6 +19,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from utils.mediapipe_utils import MediaPipeHandler
 from utils.visualization import draw_info_panel
 from utils.tts_utils import TTSHandler
+from src.artifacts import WEBCAM_PREPROCESSING, differences, read_metadata, runtime_settings
 from src.preprocessing import LandmarkPreprocessor
 import src.model  # noqa: F401  Transformer의 사용자 정의 레이어 등록 (load_model에 필요)
 
@@ -34,6 +35,16 @@ class SignLanguageInference:
         """
         self.config = config
         
+        # 설정이 다른 모델이면 카메라를 열기 전에 멈춘다
+        metadata = read_metadata(os.path.dirname(model_path))
+        if metadata is None:
+            print("주의: 학습 설정 기록(metadata.json)이 없는 모델입니다. 입력 크기만 확인합니다.")
+        else:
+            # 실시간 경로는 아직 src/sequence.py의 전처리를 쓰지 않는다 (이슈 #19)
+            problems = differences(metadata, config, WEBCAM_PREPROCESSING)
+            if problems:
+                sys.exit("오류: 모델과 현재 추론 설정이 달라 시작하지 않습니다.\n  " + "\n  ".join(problems))
+        
         # MediaPipe 초기화
         self.mp_handler = MediaPipeHandler(config)
         
@@ -42,10 +53,10 @@ class SignLanguageInference:
         self.model = tf.keras.models.load_model(model_path)
         print("  모델 로드 완료")
         
-        # 실시간 경로는 아직 src/sequence.py의 전처리를 쓰지 않는다 (이슈 #19)
-        if os.path.exists(os.path.join(os.path.dirname(model_path), 'metadata.json')):
-            sys.exit("오류: AI Hub 목록 파일로 학습한 모델은 아직 웹캠 추론에 쓸 수 없습니다. "
-                     "tools/check_model.py로 확인하세요.")
+        expected = (self.config['data']['sequence_length'],
+                    runtime_settings(config, WEBCAM_PREPROCESSING)['raw_feature_dim'])
+        if tuple(self.model.input_shape[1:]) != expected:
+            sys.exit(f"오류: 모델 입력 {self.model.input_shape[1:]}이 현재 설정 {expected}과 다릅니다.")
         
         # 라벨 인코더 로드
         label_encoder_path = os.path.join(
@@ -225,8 +236,7 @@ def main():
     parser = argparse.ArgumentParser(description='실시간 수화 인식')
     parser.add_argument('--config', type=str, default='config.yaml',
                        help='설정 파일 경로')
-    parser.add_argument('--model', type=str, 
-                       default='models/saved_models/sign_language_model.h5',
+    parser.add_argument('--model', type=str, required=True,
                        help='모델 파일 경로')
     
     args = parser.parse_args()

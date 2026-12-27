@@ -1,8 +1,7 @@
-"""손 검출 판정과 AI Hub 추출 스크립트 테스트 (TC-002, TC-004). 추론 환경(.venv)에서 실행한다."""
+"""손 검출 판정과 AI Hub 추출 스크립트 테스트 (TC-002, TC-004). MediaPipe가 없는 학습 환경에서는 건너뛴다."""
 
 import json
 import os
-import sys
 import tempfile
 import unittest
 import zipfile
@@ -10,14 +9,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+pytest.importorskip("mediapipe")
 
-try:
-    from utils.mediapipe_utils import MediaPipeHandler
-except ImportError:
-    raise unittest.SkipTest("MediaPipe가 없는 학습 환경")
-
+from utils.mediapipe_utils import MediaPipeHandler
 from tools.extract_aihub import build_metadata, is_done, load_morphemes, parse_words, unpack
 
 CONFIG = {"model_complexity": 1, "min_detection_confidence": .5, "min_tracking_confidence": .5}

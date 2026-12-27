@@ -20,6 +20,6 @@ if errorlevel 1 (
 
 echo.
 echo 학습이 완료되었습니다!
-echo 모델 파일: models/saved_models/sign_language_model.h5
+echo 모델 폴더: models/saved_models/^<학습 시각^>/
 echo.
 pause
