@@ -17,7 +17,11 @@ setup_gpu.bat                        # Windows + NVIDIA: .venv-gpu와 .venv 생�
 pip install -r requirements.txt      # 그 외 환경
 
 python main.py collect --label "안녕하세요" --samples 100 --frames 30   # SPACE 녹화 시작/정지, Q 종료
-python main.py train --data data/raw
+python main.py train --data data/raw                                   # 웹캠 녹화 데이터 전용
+.venv\Scripts\python tools/extract_aihub.py --videos dataset_sample --words 1501-1520 --workers 3   # AI Hub 영상 → data/raw
+.venv\Scripts\python tools/make_sample_manifest.py                      # 샘플 목록 파일
+.venv-gpu\Scripts\python main.py train --manifest data/processed/sample_check.csv   # AI Hub 샘플 학습
+.venv\Scripts\python tools/check_model.py                               # 추론 환경에서 같은 예측이 나오는지 확인
 python main.py inference --model models/saved_models/sign_language_model.h5   # Q 종료, S TTS 토글, R 버퍼 리셋
 python main.py --config other.yaml train   # --config는 서브커맨드 앞에 둔다
 ```
@@ -35,7 +39,7 @@ Python은 3.9~3.11을 쓴다(고정된 pandas/TensorFlow 버전의 제약. `inst
 
 ### 테스트
 
-pytest 스위트와 린터 설정은 없다. `test_system.py`는 카메라, 화면, 스피커가 필요한 수동 점검 스크립트다. 각 함수가 assert 대신 True/False를 반환하므로 pytest로 돌리면 실패해도 통과로 나온다.
+자동 테스트는 `python -m unittest discover tests`로 두 환경에서 실행한다(합성 데이터만 쓴다). 학습 환경에는 MediaPipe가 없어 `test_extract.py`를 건너뛴다. 린터 설정은 없다. `test_system.py`는 카메라, 화면, 스피커가 필요한 수동 점검 스크립트다. 각 함수가 assert 대신 True/False를 반환하므로 pytest로 돌리면 실패해도 통과로 나온다.
 
 ```bash
 python test_system.py                                              # 전체 점검
@@ -57,9 +61,10 @@ python -m src.preprocessing    # 하드웨어 없이 정규화 확인
   └ inference: normalize_landmarks → deque(sequence_length) → 매 프레임 predict → TTS
 ```
 
-- **폴더 이름이 곧 라벨이다.** 별도의 라벨 파일은 없다. `data/labels`, `data/processed`는 현재 코드에서 쓰지 않는다.
+- **AI Hub 데이터는 경로가 다르다.** `tools/extract_aihub.py`가 전체 길이 좌표와 `.json`(구간, 검출 여부, 화면 크기)을 저장하고, 학습은 `--manifest` 목록 파일과 `src/sequence.py`의 전처리를 쓴다. 이 전처리는 아직 실시간 추론에 연결되지 않아 추론이 이 모델을 거부한다.
+- **폴더 이름이 곧 라벨이다** (웹캠 녹화). AI Hub 학습의 라벨은 목록 파일에 있다. `data/processed`에는 목록 파일과 추출 실패 목록을 두고, `data/labels`는 쓰지 않는다.
 - **`.npy`에는 정규화 전 좌표가 저장된다.** 정규화는 학습(`SignLanguageTrainer.preprocess_data`)과 추론(`SignLanguageInference.run`)에서 각각 수행하므로, 전처리를 바꿀 때는 **두 곳을 함께** 고치고 재학습해야 한다. 정규화만 바꾸면 데이터를 다시 수집할 필요는 없다.
-- **특징 차원은 `mediapipe` 설정이 결정한다.** Hands 모드는 `63 × max_num_hands`(기본 126), Holistic 모드는 225(포즈 99 + 왼손 63 + 오른손 63, 얼굴 제외). `use_holistic`이나 `max_num_hands`를 바꾸면 기존 데이터와 모델을 쓸 수 없다.
+- **특징 차원은 `mediapipe` 설정이 결정한다.** Holistic 모드(기본)는 225(포즈 99 + 왼손 63 + 오른손 63, 얼굴 제외), Hands 모드는 `63 × max_num_hands`다. `use_holistic`이나 `max_num_hands`를 바꾸면 기존 데이터와 모델을 쓸 수 없다.
 - **학습 결과물은 한 묶음이다.** 추론은 모델 파일과 같은 폴더에서 `label_encoder.pkl`(필수)과 `preprocessor.pkl`을 찾는다. 모델을 옮길 때 함께 옮긴다.
 - `src/__init__.py`와 `utils/__init__.py`는 하위 모듈을 처음 쓸 때 import한다(PEP 562 `__getattr__`). `main.py`도 모드별로 import한다.
 - 모델은 Functional API로 만든다. 사용자 정의 레이어를 추가하면 `register_keras_serializable`과 `get_config`가 있어야 추론에서 불러올 수 있다.

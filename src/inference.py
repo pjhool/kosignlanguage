@@ -42,6 +42,11 @@ class SignLanguageInference:
         self.model = tf.keras.models.load_model(model_path)
         print("  모델 로드 완료")
         
+        # 실시간 경로는 아직 src/sequence.py의 전처리를 쓰지 않는다 (이슈 #19)
+        if os.path.exists(os.path.join(os.path.dirname(model_path), 'metadata.json')):
+            sys.exit("오류: AI Hub 목록 파일로 학습한 모델은 아직 웹캠 추론에 쓸 수 없습니다. "
+                     "tools/check_model.py로 확인하세요.")
+        
         # 라벨 인코더 로드
         label_encoder_path = os.path.join(
             os.path.dirname(model_path), 'label_encoder.pkl'
