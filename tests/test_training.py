@@ -46,7 +46,8 @@ def test_manifest_training_keeps_previous_model(config, tmp_path):
     rows = []
     for word, label in enumerate(("가", "나"), 1):
         for view in "FLU":
-            npy = write_sample(tmp_path / "raw", label=label, word=word, view=view, direction=word * 2 - 3)
+            npy = write_sample(tmp_path / "raw", label=label, word=word, view=view, direction=word * 2 - 3,
+                               raised_ms=(400, 1400))
             rows.append(dict(path=str(npy), label=label, signer_id="REAL01", view=view, segment="sign",
                              use="check" if view == "U" else "train"))
     manifest = tmp_path / "m.csv"
@@ -57,7 +58,7 @@ def test_manifest_training_keeps_previous_model(config, tmp_path):
 
     first, results = SignLanguageTrainer(config).run_manifest(str(manifest))
     before = Path(first, "sign_language_model.h5").read_bytes()
-    second, _ = SignLanguageTrainer(config).run_manifest(str(manifest))
+    second, _ = SignLanguageTrainer(config).run_manifest(str(manifest), boundaries="label")
     assert first != second and Path(first, "sign_language_model.h5").read_bytes() == before
     assert results["train"]["total"] == 4 and results["check"]["total"] == 2
 
@@ -66,7 +67,9 @@ def test_manifest_training_keeps_previous_model(config, tmp_path):
                 "dataset_version", "config", "commit", "seed", "results"):
         assert key in meta
     assert meta["config"]["training"]["augmentation"]["copies"] == 2
-    assert differences(meta, config, WEBCAM_PREPROCESSING)  # 실시간 추론은 이 모델을 거부한다
+    assert meta["boundaries"] == "detected" and meta["segmentation"] == config["inference"]["segmentation"]
+    assert read_metadata(second)["segmentation"] is None
+    assert differences(meta, config, WEBCAM_PREPROCESSING)  # 웹캠 방식으로는 쓸 수 없다
     root = config["training"]["model_save_path"]
     assert Path(latest_model(root)).parent.parent == Path(root)
     assert latest_model(root, {WEBCAM_PREPROCESSING}) is None

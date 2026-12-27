@@ -48,7 +48,7 @@ def train_mode(config, args):
         for name in ('epochs', 'batch_size'):
             if getattr(args, name):
                 config['training'][name] = getattr(args, name)
-        trainer.run_manifest(args.manifest, args.normalization, args.augment)
+        trainer.run_manifest(args.manifest, args.normalization, args.augment, args.boundaries)
     else:
         trainer.run_folder(args.data_dir)
     
@@ -125,6 +125,9 @@ def main():
                              help='--manifest 학습의 증강. 지정하지 않으면 설정 파일을 따름')
     train_parser.add_argument('--normalization', choices=('sequence', 'frame'), default='sequence',
                              help='--manifest 학습의 정규화 방식. frame은 비교용')
+    train_parser.add_argument('--boundaries', choices=('detected', 'label'), default='detected',
+                             help='--manifest 학습의 동작 구간. detected는 실시간 추론과 같은 방법으로 찾은 구간, '
+                                  'label은 형태소 구간')
     train_parser.add_argument('--epochs', type=int, help='--manifest 학습의 최대 에폭')
     train_parser.add_argument('--batch-size', type=int, help='--manifest 학습의 배치 크기')
     

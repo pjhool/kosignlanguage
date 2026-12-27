@@ -80,7 +80,7 @@ pip install -r requirements.txt
    .venv\Scripts\python.exe tools\make_sample_manifest.py
    ```
 
-4. 학습합니다. `--no-augment`를 붙이면 데이터 증강을 끕니다.
+4. 학습합니다. 실시간 추론과 같은 방법으로 찾은 동작 구간을 씁니다. `--boundaries label`을 붙이면 AI Hub 라벨의 구간을 쓰고, `--no-augment`를 붙이면 데이터 증강을 끕니다.
 
    ```bat
    .venv-gpu\Scripts\python.exe main.py train --manifest data/processed/sample_check.csv
