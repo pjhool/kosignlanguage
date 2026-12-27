@@ -44,6 +44,13 @@ def train_mode(config, args):
     from src.train import SignLanguageTrainer
     trainer = SignLanguageTrainer(config)
     
+    if args.manifest:
+        for name in ('epochs', 'batch_size'):
+            if getattr(args, name):
+                config['training'][name] = getattr(args, name)
+        trainer.train_from_manifest(args.manifest, args.output_dir, args.normalization)
+        return
+    
     # 데이터 로드
     X_data, y_labels = trainer.load_data(args.data_dir)
     
@@ -134,7 +141,16 @@ def main():
     train_parser = subparsers.add_parser('train', help='모델 학습')
     train_parser.add_argument('--data', type=str, default='data/raw',
                              dest='data_dir',
-                             help='데이터 디렉토리 경로')
+                             help='웹캠으로 녹화한 데이터 디렉토리 경로')
+    train_parser.add_argument('--manifest', type=str,
+                             help='AI Hub 샘플 목록 파일(.csv). 지정하면 --data 대신 사용')
+    train_parser.add_argument('--output', type=str, dest='output_dir',
+                             default='models/saved_models/sample_check',
+                             help='--manifest 학습 결과를 저장할 폴더')
+    train_parser.add_argument('--normalization', choices=('sequence', 'frame'), default='sequence',
+                             help='--manifest 학습의 정규화 방식. frame은 비교용')
+    train_parser.add_argument('--epochs', type=int, help='--manifest 학습의 최대 에폭')
+    train_parser.add_argument('--batch-size', type=int, help='--manifest 학습의 배치 크기')
     
     # 추론 모드
     inference_parser = subparsers.add_parser('inference', help='실시간 추론')

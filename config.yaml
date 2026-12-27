@@ -14,7 +14,7 @@ mediapipe:
   min_detection_confidence: 0.5
   min_tracking_confidence: 0.5
   max_num_hands: 2
-  use_holistic: false  # true: Holistic 모드, false: Hands 모드
+  use_holistic: true  # true: Holistic 모드(D-1 확정), false: Hands 모드
 
 # 모델 설정
 model:

@@ -111,6 +111,25 @@ class MediaPipeHandler:
         
         return np.array(landmarks, dtype=np.float32)
     
+    def detect_hands(self, results):
+        """
+        왼손과 오른손의 검출 여부. 몸만 검출된 프레임은 둘 다 False다.
+        
+        Args:
+            results: MediaPipe 결과 객체
+        
+        Returns:
+            (left, right): 왼손, 오른손 검출 여부 (bool)
+        """
+        if self.use_holistic:
+            return (results.left_hand_landmarks is not None,
+                    results.right_hand_landmarks is not None)
+        
+        # Hands 모드의 좌우 판정은 거울상(셀카) 입력을 전제로 한다.
+        # 이 프로젝트는 영상을 반전하지 않으므로 판정을 뒤집는다.
+        names = {hand.classification[0].label for hand in results.multi_handedness or []}
+        return 'Right' in names, 'Left' in names
+    
     def draw_landmarks(self, frame, results):
         """
         프레임에 랜드마크 그리기
