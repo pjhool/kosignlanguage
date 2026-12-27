@@ -35,7 +35,17 @@ training:
   loss: "categorical_crossentropy"
   early_stopping_patience: 10
   checkpoint_path: "models/checkpoints"
-  model_save_path: "models/saved_models"
+  model_save_path: "models/saved_models"  # 아래에 <학습 시각>/ 폴더를 만들어 저장
+  # 데이터 증강. --manifest 학습의 학습용 샘플에만 적용한다
+  augmentation:
+    enabled: true
+    copies: 20             # 샘플마다 만들 증강 샘플 수
+    rotation_deg: 10       # 화면 평면의 회전 (± 도)
+    scale: 0.1             # 크기 (± 비율)
+    time_warp: 0.3         # 구간 안의 속도 변화 (1보다 작아야 함)
+    boundary_ms: 100       # 동작 구간의 시작과 끝 이동 (± ms)
+    hand_dropout_prob: 0.3 # 손마다 짧은 미검출을 넣을 확률
+    hand_dropout_ms: 200   # 미검출의 최대 길이
 
 # 추론 설정
 inference:
