@@ -17,11 +17,59 @@ import tensorflow as tf
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from utils.mediapipe_utils import MediaPipeHandler
-from utils.visualization import draw_info_panel
+from utils.visualization import draw_info_panel, draw_text
 from utils.tts_utils import TTSHandler
-from src.artifacts import WEBCAM_PREPROCESSING, differences, read_metadata, runtime_settings
+from src.artifacts import (SEGMENT_PREPROCESSING, WEBCAM_PREPROCESSING, differences, read_metadata,
+                           runtime_settings)
 from src.preprocessing import LandmarkPreprocessor
+from src.segmenter import SignSegmenter
+from src.sequence import FEATURE_DIM, prepare_sequence
 import src.model  # noqa: F401  Transformer의 사용자 정의 레이어 등록 (load_model에 필요)
+
+
+NO_SIGN = '동작 없음'  # 이 라벨로 분류되면 출력하지 않는다
+
+
+class SignRecognizer:
+    """동작 구간을 찾아 한 동작에 한 번만 단어를 확정한다. 카메라 없이 시험할 수 있다."""
+    
+    def __init__(self, predict, classes, params, threshold, length=30, normalization='sequence'):
+        """
+        Args:
+            predict: (1, length, 특징 차원) 입력을 받아 라벨별 확률을 돌려주는 함수
+            classes: 확률과 순서가 같은 라벨 목록
+            params: config.yaml의 inference.segmentation
+            threshold: 확정에 필요한 신뢰도
+        """
+        self.predict = predict
+        self.classes = list(classes)
+        self.segmenter = SignSegmenter(params)
+        self.threshold = threshold
+        self.length = length
+        self.normalization = normalization
+    
+    @property
+    def moving(self):
+        return self.segmenter.state == SignSegmenter.MOVING
+    
+    def reset(self):
+        self.segmenter.reset()
+    
+    def update(self, timestamp_ms, landmarks, hands, width, height):
+        """
+        프레임 하나를 넣는다. hands는 (왼손, 오른손) 검출 여부다.
+        
+        Returns:
+            동작이 끝난 프레임에서만 (라벨, 신뢰도, 확정 여부), 그 밖에는 None
+        """
+        segment = self.segmenter.update(timestamp_ms, landmarks, *hands, width, height)
+        if segment is None:
+            return None
+        x = prepare_sequence(**segment, length=self.length, normalization=self.normalization)
+        probabilities = np.asarray(self.predict(x[None]))[0]
+        best = int(probabilities.argmax())
+        label, confidence = self.classes[best], float(probabilities[best])
+        return label, confidence, label != NO_SIGN and confidence >= self.threshold
 
 
 class SignLanguageInference:
@@ -37,13 +85,18 @@ class SignLanguageInference:
         
         # 설정이 다른 모델이면 카메라를 열기 전에 멈춘다
         metadata = read_metadata(os.path.dirname(model_path))
+        # 목록 파일로 학습한 모델은 동작 구간을 찾아 예측하고, 웹캠 녹화로 학습한 모델은 최근 프레임으로 예측한다
+        normalization = {version: name for name, version in SEGMENT_PREPROCESSING.items()}.get(
+            (metadata or {}).get('preprocessing'))
+        preprocessing = SEGMENT_PREPROCESSING[normalization] if normalization else WEBCAM_PREPROCESSING
         if metadata is None:
             print("주의: 학습 설정 기록(metadata.json)이 없는 모델입니다. 입력 크기만 확인합니다.")
         else:
-            # 실시간 경로는 아직 src/sequence.py의 전처리를 쓰지 않는다 (이슈 #19)
-            problems = differences(metadata, config, WEBCAM_PREPROCESSING)
+            problems = differences(metadata, config, preprocessing)
             if problems:
                 sys.exit("오류: 모델과 현재 추론 설정이 달라 시작하지 않습니다.\n  " + "\n  ".join(problems))
+            if metadata.get('purpose'):
+                print(f"주의: {metadata['purpose']}")
         
         # MediaPipe 초기화
         self.mp_handler = MediaPipeHandler(config)
@@ -54,7 +107,8 @@ class SignLanguageInference:
         print("  모델 로드 완료")
         
         expected = (self.config['data']['sequence_length'],
-                    runtime_settings(config, WEBCAM_PREPROCESSING)['raw_feature_dim'])
+                    FEATURE_DIM[normalization] if normalization
+                    else runtime_settings(config, preprocessing)['raw_feature_dim'])
         if tuple(self.model.input_shape[1:]) != expected:
             sys.exit(f"오류: 모델 입력 {self.model.input_shape[1:]}이 현재 설정 {expected}과 다릅니다.")
         
@@ -90,6 +144,15 @@ class SignLanguageInference:
         self.confidence_threshold = config['inference']['confidence_threshold']
         self.show_fps = config['inference']['fps_display']
         
+        self.recognizer = None
+        if normalization:
+            self.recognizer = SignRecognizer(
+                lambda x: self.model.predict(x, verbose=0), self.label_encoder.classes_,
+                config['inference']['segmentation'], self.confidence_threshold,
+                self.sequence_length, normalization)
+        self.status = ''  # 마지막 동작의 결과. 구간 방식에서만 쓴다
+        self.confirmed = []
+        
         # 상태 변수
         self.last_prediction = None
         self.last_prediction_time = 0
@@ -113,6 +176,7 @@ class SignLanguageInference:
             if not ret:
                 print("카메라 읽기 실패")
                 break
+            timestamp_ms = time.monotonic() * 1000
             
             # FPS 계산
             if self.show_fps:
@@ -123,14 +187,17 @@ class SignLanguageInference:
             # MediaPipe 처리
             results, landmarks = self.mp_handler.process_frame(frame)
             
+            if self.recognizer:
+                predictions = self._recognize(timestamp_ms, results, landmarks, frame, enable_tts)
             # 랜드마크가 감지되면 버퍼에 추가
-            if landmarks.size > 0:
+            elif landmarks.size > 0:
                 # 정규화
                 normalized_landmarks = self.preprocessor.normalize_landmarks(landmarks)
                 self.sequence_buffer.append(normalized_landmarks)
             
             # 시퀀스가 충분히 쌓이면 예측
-            predictions = []
+            if not self.recognizer:
+                predictions = []
             if len(self.sequence_buffer) == self.sequence_length:
                 predictions = self._predict()
                 
@@ -150,10 +217,15 @@ class SignLanguageInference:
             )
             
             # 버퍼 상태 표시
-            buffer_text = f"Buffer: {len(self.sequence_buffer)}/{self.sequence_length}"
-            cv2.putText(annotated_frame, buffer_text, (10, 
-                       annotated_frame.shape[0] - 20),
-                       cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+            if self.recognizer:
+                state = '동작 중' if self.recognizer.moving else '대기'
+                annotated_frame = draw_text(annotated_frame, f"{state}  {self.status}",
+                                            (10, annotated_frame.shape[0] - 35), 0.7, (255, 255, 255))
+            else:
+                buffer_text = f"Buffer: {len(self.sequence_buffer)}/{self.sequence_length}"
+                cv2.putText(annotated_frame, buffer_text, (10, 
+                           annotated_frame.shape[0] - 20),
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
             
             # TTS 상태 표시
             tts_text = f"TTS: {'ON' if enable_tts else 'OFF'}"
@@ -174,10 +246,33 @@ class SignLanguageInference:
                 print(f"TTS: {'ON' if enable_tts else 'OFF'}")
             elif key == ord('r'):
                 self.sequence_buffer.clear()
+                if self.recognizer:
+                    self.recognizer.reset()
+                    self.confirmed, self.status = [], ''
                 print("시퀀스 버퍼 리셋")
         
         # 정리
         self.cleanup()
+    
+    def _recognize(self, timestamp_ms, results, landmarks, frame, enable_tts):
+        """동작이 끝났으면 결과를 확정한다. 확정된 단어는 다음 동작이 끝날 때까지 화면에 남는다."""
+        height, width = frame.shape[:2]
+        try:
+            result = self.recognizer.update(
+                timestamp_ms, landmarks, self.mp_handler.detect_hands(results), width, height)
+        except ValueError as error:  # 구간에서 몸을 찾지 못한 경우 등. 다음 동작부터 다시 시작한다
+            print(f"동작을 처리하지 못했습니다: {error}")
+            self.recognizer.reset()
+            return self.confirmed
+        if result:
+            label, confidence, accepted = result
+            self.confirmed = [(label, confidence)] if accepted else []
+            self.status = '' if accepted else '인식하지 못한 동작'
+            if accepted:
+                print(f"\n예측: {label} ({confidence:.0%})")
+                if enable_tts:
+                    self.tts.speak(label)
+        return self.confirmed
     
     def _predict(self):
         """

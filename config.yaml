@@ -54,6 +54,14 @@ inference:
   display_width: 1280
   display_height: 720
   fps_display: true
+  # 동작의 시작과 끝 찾기. AI Hub로 학습한 모델에만 쓴다
+  # 높이는 어깨에서 손목까지 내려온 거리이고 단위는 어깨너비다. 팔을 내리면 약 1.4
+  segmentation:
+    start_height: 0.7      # 손목이 이보다 높이 올라오면 시작
+    end_height: 0.9        # 손목이 이보다 낮게 내려가거나 손이 사라지면 끝
+    end_ms: 200            # 끝으로 판정하기 전에 기다리는 시간. 짧은 미검출은 무시한다
+    min_ms: 300            # 이보다 짧은 동작은 버린다
+    max_ms: 5000           # 이보다 길면 버리고 손을 내릴 때까지 기다린다
 
 # TTS 설정
 tts:

@@ -59,13 +59,13 @@ def inference_mode(config, args):
     """추론 모드"""
     print("\n[모드] 실시간 추론")
     
-    from src.artifacts import WEBCAM_PREPROCESSING, latest_model
+    from src.artifacts import latest_model
     root = config['training']['model_save_path']
-    model_path = args.model_path or latest_model(root, {WEBCAM_PREPROCESSING})
+    model_path = args.model_path or latest_model(root)
     
     if not model_path or not os.path.exists(model_path):
         print(f"오류: 모델 파일을 찾을 수 없습니다: {model_path or root}")
-        print("먼저 웹캠 데이터로 모델을 학습시켜주세요. AI Hub로 학습한 모델은 아직 실시간 추론에 쓸 수 없습니다.")
+        print("먼저 모델을 학습시켜주세요.")
         return
     print(f"모델: {model_path}")
     

@@ -96,6 +96,10 @@ def test_inference_refuses_before_opening_camera(config, tmp_path, monkeypatch):
     pytest.importorskip("mediapipe")
     import src.inference as inference
     monkeypatch.setattr(inference.cv2, "VideoCapture", lambda *_: pytest.fail("카메라를 열었습니다"))
-    write_metadata(tmp_path, config, SEGMENT_PREPROCESSING["sequence"])
+    write_metadata(tmp_path, config, "segment-sequence-v0")
     with pytest.raises(SystemExit, match="전처리 버전"):
+        inference.SignLanguageInference(config, str(tmp_path / "sign_language_model.h5"))
+    write_metadata(tmp_path, config, SEGMENT_PREPROCESSING["sequence"])
+    config["mediapipe"]["use_holistic"] = False
+    with pytest.raises(SystemExit, match="추출 모드"):
         inference.SignLanguageInference(config, str(tmp_path / "sign_language_model.h5"))

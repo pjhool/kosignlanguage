@@ -11,7 +11,7 @@ MODEL_FILE = 'sign_language_model.h5'
 METADATA_FILE = 'metadata.json'
 
 # 전처리의 계산 방법을 바꾸면 번호를 올린다. 번호가 다른 모델로는 추론하지 않는다.
-WEBCAM_PREPROCESSING = 'webcam-frame-v1'  # 앞 30프레임, 프레임마다 정규화. 실시간 추론이 쓰는 방식
+WEBCAM_PREPROCESSING = 'webcam-frame-v1'  # 앞 30프레임, 프레임마다 정규화
 SEGMENT_PREPROCESSING = {  # 동작 구간을 재샘플링 (src/sequence.py)
     'sequence': 'segment-sequence-v1',
     'frame': 'segment-frame-v1',
