@@ -36,7 +36,8 @@ def main():
     rows = read_manifest(meta["dataset"])
     if dataset_version(rows) != meta["dataset_version"]:
         sys.exit("실패: 학습한 뒤에 데이터가 바뀌어 비교할 수 없습니다")
-    X = load_features(rows, meta["sequence_length"], meta["normalization"])
+    X = load_features(rows, meta["sequence_length"], meta["normalization"],
+                      meta.get("segmentation"))  # 기록이 없는 이전 모델은 형태소 구간으로 학습했다
     model = tf.keras.models.load_model(folder / MODEL_FILE)
     with open(folder / "label_encoder.pkl", "rb") as f:
         classes = list(pickle.load(f).classes_)

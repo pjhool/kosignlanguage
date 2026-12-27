@@ -113,3 +113,22 @@ class SignSegmenter:
         return dict(landmarks=np.stack(landmarks), timestamps_ms=np.array(times),
                     left_detected=np.array(left), right_detected=np.array(right),
                     start_ms=self.start, end_ms=self.last_raised, width=width, height=height)
+
+
+def find_segments(sample, params, step=1):
+    """
+    저장된 전체 길이 좌표를 실시간처럼 프레임 순서대로 넣어 찾은 (시작, 끝) 목록
+    
+    Args:
+        sample: src.sequence.load_raw의 결과
+        params: config.yaml의 inference.segmentation
+        step: 2면 한 프레임씩 건너뛰어 절반의 FPS를 흉내 낸다
+    """
+    segmenter, found = SignSegmenter(params), []
+    for i in range(0, len(sample['landmarks']), step):
+        segment = segmenter.update(sample['timestamps_ms'][i], sample['landmarks'][i],
+                                   sample['left_detected'][i], sample['right_detected'][i],
+                                   sample['width'], sample['height'])
+        if segment:
+            found.append((segment['start_ms'], segment['end_ms']))
+    return found

@@ -13,20 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np
 import yaml
 
-from src.segmenter import SignSegmenter
+from src.segmenter import find_segments
 from src.sequence import load_raw
-
-
-def find_segments(sample, params, step=1):
-    """샘플 하나를 실시간처럼 프레임 순서대로 넣어 찾은 (시작, 끝) 목록"""
-    segmenter, found = SignSegmenter(params), []
-    for i in range(0, len(sample["landmarks"]), step):
-        segment = segmenter.update(sample["timestamps_ms"][i], sample["landmarks"][i],
-                                   sample["left_detected"][i], sample["right_detected"][i],
-                                   sample["width"], sample["height"])
-        if segment:
-            found.append((segment["start_ms"], segment["end_ms"]))
-    return found
 
 
 def main():

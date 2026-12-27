@@ -21,7 +21,7 @@ python main.py train --data data/raw                                   # 웹캠 
 .venv\Scripts\python tools/extract_aihub.py --videos dataset_sample --words 1501-1520 --workers 3   # AI Hub 영상 → data/raw
 .venv\Scripts\python tools/check_dataset.py                             # 불량 샘플 점검 (읽기만 함)
 .venv\Scripts\python tools/make_sample_manifest.py                      # 샘플 목록 파일
-.venv-gpu\Scripts\python main.py train --manifest data/processed/sample_check.csv --batch-size 8   # AI Hub 샘플 학습. --no-augment로 증강 끄기
+.venv-gpu\Scripts\python main.py train --manifest data/processed/sample_check.csv --batch-size 8   # AI Hub 샘플 학습. --no-augment로 증강 끄기, --boundaries label로 형태소 구간 사용
 .venv\Scripts\python tools/check_segments.py                            # 실시간 구간 찾기를 형태소 구간과 비교
 .venv\Scripts\python tools/check_model.py                               # 추론 환경에서 같은 예측이 나오는지 확인
 python main.py inference   # 가장 최근 모델. --model로 지정 가능. Q 종료, S TTS 토글, R 버퍼 리셋

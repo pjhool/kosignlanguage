@@ -7,8 +7,10 @@ import numpy as np
 import pytest
 import yaml
 
+from src.dataset import load_features, load_row
 from src.segmenter import SignSegmenter, wrist_drop
 from src.sequence import prepare_sequence
+from tests.helpers import write_sample
 
 PARAMS = yaml.safe_load((Path(__file__).parent.parent / "config.yaml").read_text(encoding="utf-8")
                         )["inference"]["segmentation"]
@@ -95,6 +97,31 @@ def test_bad_params_and_order():
     s.update(10, frame(DOWN), True, True, WIDTH, HEIGHT)
     with pytest.raises(ValueError):
         s.update(10, frame(DOWN), True, True, WIDTH, HEIGHT)
+
+
+def test_training_uses_the_same_segment_as_inference(tmp_path):
+    path = write_sample(tmp_path, raised_ms=(400, 1400))  # 형태소 구간은 300 ~ 1500ms
+    row = dict(path=str(path), segment="sign")
+    assert (load_row(row)["start_ms"], load_row(row)["end_ms"]) == (300, 1500)
+    sample = load_row(row, PARAMS)
+    assert sample["start_ms"] == pytest.approx(400) and sample["end_ms"] == pytest.approx(1400)
+    assert load_row(dict(row, segment="before"), PARAMS)["end_ms"] == sample["start_ms"]
+
+    # 학습 입력이 실시간으로 프레임을 넣어 얻은 입력과 같다
+    s, live = SignSegmenter(PARAMS), []
+    for t, x, left, right in zip(*(sample[k] for k in (
+            "timestamps_ms", "landmarks", "left_detected", "right_detected"))):
+        live.append(s.update(t, x, left, right, sample["width"], sample["height"]))
+    live = [x for x in live if x]
+    assert len(live) == 1
+    np.testing.assert_allclose(load_features([row], segmentation=PARAMS)[0],
+                               prepare_sequence(**live[0]), atol=1e-5)
+
+
+def test_sample_without_a_single_segment_is_reported(tmp_path):
+    path = write_sample(tmp_path, raised_ms=(5000, 6000))
+    with pytest.raises(ValueError, match="WORD1508"):
+        load_row(dict(path=str(path), segment="sign"), PARAMS)
 
 
 def test_recognizer_confirms_once_and_rejects():  # TC-015, TC-017

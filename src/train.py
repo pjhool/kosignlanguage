@@ -289,7 +289,7 @@ class SignLanguageTrainer:
         visualize_training_history(history, save_path=os.path.join(folder, 'training_history.png'))
         return folder
     
-    def run_manifest(self, manifest_path, normalization='sequence', augment=None):
+    def run_manifest(self, manifest_path, normalization='sequence', augment=None, boundaries='detected'):
         """
         목록 파일의 'train' 샘플로 학습하고 'check' 샘플로 오류를 찾는다.
         
@@ -298,6 +298,7 @@ class SignLanguageTrainer:
         Args:
             manifest_path: tools/make_sample_manifest.py가 만든 .csv
             augment: 증강 사용 여부. None이면 설정 파일을 따른다
+            boundaries: 'detected'는 실시간 추론과 같은 방법으로 찾은 구간, 'label'은 형태소 구간
         
         Returns:
             (저장한 폴더, 결과)
@@ -307,10 +308,13 @@ class SignLanguageTrainer:
             augmentation['enabled'] = augment
         if augmentation['enabled'] and normalization != 'sequence':
             raise ValueError("증강은 sequence 정규화에서만 쓸 수 있습니다")
+        if boundaries not in ('detected', 'label'):
+            raise ValueError(f"지원하지 않는 구간: {boundaries}")
+        segmentation = self.config['inference']['segmentation'] if boundaries == 'detected' else None
         
         rows = read_manifest(manifest_path)
         length = self.config['data']['sequence_length']
-        X = load_features(rows, length, normalization)
+        X = load_features(rows, length, normalization, segmentation)
         labels = np.array([r['label'] for r in rows])
         is_train = np.array([r['use'] == 'train' for r in rows])
         y = self.label_encoder.fit(labels[is_train]).transform(labels)
@@ -319,7 +323,7 @@ class SignLanguageTrainer:
         X_train, y_train = X[is_train], y[is_train]
         if augmentation['enabled']:
             train_rows = [r for r in rows if r['use'] == 'train']
-            extra, source = augmented_features(train_rows, augmentation, length, SEED)
+            extra, source = augmented_features(train_rows, augmentation, length, SEED, segmentation)
             X_train = np.concatenate([X_train, extra])
             y_train = np.concatenate([y_train, y_train[source]])
         print(f"\n학습 {is_train.sum()}개(증강 포함 {len(X_train)}개), 확인 {(~is_train).sum()}개, "
@@ -346,6 +350,7 @@ class SignLanguageTrainer:
         
         folder = self.save_model(
             model, SEGMENT_PREPROCESSING[normalization], normalization=normalization,
+            boundaries=boundaries, segmentation=segmentation,
             purpose='샘플 검증용. 과정만 확인한 모델이며 인식 성능을 뜻하지 않는다',
             dataset=manifest_path, dataset_version=dataset_version(rows), results=results)
         np.savez_compressed(os.path.join(folder, 'predictions.npz'), probabilities=probabilities)
