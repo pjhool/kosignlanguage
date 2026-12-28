@@ -80,6 +80,8 @@ pip install -r requirements.txt
    .venv\Scripts\python.exe tools\make_sample_manifest.py
    ```
 
+   1521번 이후의 단어도 추출했다면 `--extra-none`을 붙입니다. "동작 없음"에 더해져 모르는 단어를 단어로 잘못 출력하는 일이 줄어듭니다. 이때는 4번에서 `data/processed/sample_check_extra.csv`를 지정합니다.
+
 4. 학습합니다. 실시간 추론과 같은 방법으로 찾은 동작 구간을 씁니다. `--boundaries label`을 붙이면 AI Hub 라벨의 구간을 쓰고, `--no-augment`를 붙이면 데이터 증강을 끕니다.
 
    ```bat
