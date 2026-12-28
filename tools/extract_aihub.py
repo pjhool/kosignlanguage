@@ -176,7 +176,7 @@ def extract(video, npy, entry, config):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--videos", required=True, help="영상 폴더. dataset_sample과 같은 구조")
+    parser.add_argument("--videos", required=True, help="영상 폴더. 하위 폴더까지 찾는다")
     parser.add_argument("--zip", help="먼저 이 영상 zip에서 필요한 영상만 --videos에 꺼낸다")
     parser.add_argument("--delete-videos", action="store_true",
                         help="--zip에서 꺼낸 영상을 좌표 저장에 성공한 뒤 삭제한다. 기본은 보관")
@@ -198,7 +198,7 @@ def main():
     unpacked = set(unpack(args.zip, root, args.words, args.views)) if args.zip else set()
 
     jobs, failures, done = [], {}, 0
-    for video in sorted(root.glob("원천데이터/REAL/WORD/*/*.mp4")):
+    for video in sorted(root.rglob("NIA_SL_WORD*.mp4")):
         match = NAME.match(video.stem)
         if not match or int(match.group(1)) not in args.words or match.group(3) not in args.views:
             continue
